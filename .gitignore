@@ -1,0 +1,13 @@
+# KiCad
+**/*-backups/
+**/*.kicad_prl
+**/*.000
+
+# PlatformIO build output (already in sub-.gitignores but belt+suspenders)
+**/.pio/build/
+**/.pio/libdeps/
+
+# OS junk
+Thumbs.db
+.DS_Store
+desktop.ini
