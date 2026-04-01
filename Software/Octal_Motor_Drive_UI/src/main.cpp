@@ -7,12 +7,12 @@
     DISABLED     -- all motors stopped, read-only status display
     LOCAL MANUAL -- 8 on-screen sliders set motor speeds directly
     LOCAL ANIM   -- built-in keyframe animations play in a loop
-    DMX          -- DMX512 slave; 8 channels mapped to motor speeds
+    ANIMCOM      -- AnimCom RS485 slave; commands from Animation Controller
 
   Hardware:
     RP2040 PWM coprocessor -- I2C  SDA=22, SCL=27
     DRV8871 motor drivers  -- 2 RP2040 GPIO each (IN1=even, IN2=odd)
-    DMX512 transceiver     -- UART2  TX=23 (SD_MOSI), RX=19 (SD_MISO)
+    AnimCom RS485 (SP3490) -- UART2  TX=23 (SD_MOSI), RX=35 (P3 input)
     ILI9341 display        -- HSPI (managed by TFT_eSPI via build flags)
     XPT2046 touchscreen    -- VSPI (separate bus to avoid MISO contention)
 
@@ -26,63 +26,71 @@
 
 #include "Config.h"
 #include "MotorManager.h"
-#include "DMXComm.h"
+#include "AnimComSlave.h"
 #include "UI.h"
 #include "AnimationEngine.h"
 
-// ---------------------------------------------------------------------------
+namespace {
+uint8_t remotePatternToLocalIndex(uint8_t pattern)
+{
+    if (ANIM_PATTERN_COUNT == 0) {
+        return 0;
+    }
+    if (pattern >= ANIM_PATTERN_COUNT) {
+        return ANIM_PATTERN_COUNT - 1;
+    }
+    return pattern;
+}
+}
+
 TFT_eSPI  tft    = TFT_eSPI();
 SPIClass  vspiBus(VSPI);
 
 MotorManager    motors;
-DMXComm         dmx;
+AnimComSlave    animcom;
 UI              ui;
 AnimationEngine anim;
 
-// ---------------------------------------------------------------------------
 void setup() {
     Serial.begin(115200);
     delay(400);
     Serial.println("\n=== Multi Motor Controller ===");
     Serial.printf("Node ID: 0x%02X\n", NODE_ID);
 
-    // I2C for RP2040 coprocessor
     Wire.begin(I2C_SDA, I2C_SCL);
 
-    // Motor controller -- non-fatal if RP2040 not yet connected
     if (!motors.begin()) {
         Serial.println("[setup] WARNING: RP2040 not found -- motor output disabled");
     }
 
-    // DMX slave
-    dmx.begin();
-
-    // Animation engine
+    animcom.begin();
     anim.begin();
 
-    // UI owns display and touch initialisation
     ui.begin(tft, vspiBus);
     ui.setMotorFault(!motors.isReady());
-    ui.setDMXChannel(dmx.getBaseChannel());
 
     Serial.println("[setup] Ready.");
 }
 
-// ---------------------------------------------------------------------------
 void loop() {
-    static AppState  prevState         = STATE_DISABLED;
+    static AppState  prevState         = STATE_ANIMCOM;
     static uint8_t   prevAnimIdx       = 0xFF;
+    static uint8_t   prevRemotePattern = 0xFF;
+    static uint8_t   prevRemoteSpeed   = 0xFF;
     static uint32_t  lastHealthCheckMs = 0;
     static uint32_t  lastKeepaliveMs   = 0;
+    static uint32_t  lastStatsMs       = 0;
 
-    bool localChanged = ui.update(motors.getSpeeds(), dmx.isLinked());
+    const int8_t* animComPercents = (animcom.getState() == ANIMCOM_STATE_MANUAL)
+        ? animcom.getPercents()
+        : nullptr;
+    bool localChanged = ui.update(motors.getSpeeds(), animcom.isLinked(), animComPercents);
 
-    AppState state       = ui.getState();
-    AppState oldState    = prevState;
-    bool     stateChanged = (state != oldState);
+    AppState state = ui.getState();
+    AppState oldState = prevState;
+    bool stateChanged = (state != oldState);
     prevState = state;
 
-    // -- Periodic coprocessor health check + endstop read (every 500 ms) -----
     if (millis() - lastHealthCheckMs >= 500) {
         lastHealthCheckMs = millis();
         bool healthy = motors.checkHealth();
@@ -90,36 +98,40 @@ void loop() {
         if (healthy) ui.setEndstops(motors.getLatchedEndstops());
     }
 
-    // -- Keepalive: re-send speeds to prevent Pico watchdog timeout -----------
     if (millis() - lastKeepaliveMs >= KEEPALIVE_INTERVAL_MS) {
         lastKeepaliveMs = millis();
         motors.sendKeepalive();
     }
 
-    // -- On leaving LOCAL ANIM: stop animation engine -------------------------
     if (stateChanged && oldState == STATE_LOCAL_ANIM) {
         anim.stop();
         prevAnimIdx = 0xFF;
     }
 
-    // -- On entering LOCAL ANIM: start selected pattern -----------------------
+    if (stateChanged && oldState == STATE_ANIMCOM) {
+        anim.stop();
+        prevRemotePattern = 0xFF;
+        prevRemoteSpeed = 0xFF;
+    }
+
     if (stateChanged && state == STATE_LOCAL_ANIM) {
         uint8_t idx = ui.getSelectedAnim();
+        anim.setSpeedScale(100);
         anim.selectPattern(idx);
         prevAnimIdx = idx;
     }
 
-    // -- On entering DMX: stop motors until first frame arrives ---------------
-    if (stateChanged && state == STATE_DMX) {
+    if (stateChanged && state == STATE_ANIMCOM) {
+        anim.stop();
+        prevRemotePattern = 0xFF;
+        prevRemoteSpeed = 0xFF;
         motors.stopAll();
     }
 
-    // -- Disabled: stop all motors --------------------------------------------
     if (state == STATE_DISABLED) {
         motors.stopAll();
     }
 
-    // -- Local manual: apply slider speeds on entry or change -----------------
     if (state == STATE_LOCAL_MANUAL) {
         if (localChanged || stateChanged) {
             uint8_t ls[NUM_MOTORS];
@@ -128,10 +140,10 @@ void loop() {
         }
     }
 
-    // -- Local animation ------------------------------------------------------
     if (state == STATE_LOCAL_ANIM) {
         uint8_t animIdx = ui.getSelectedAnim();
         if (localChanged && animIdx != prevAnimIdx) {
+            anim.setSpeedScale(100);
             anim.selectPattern(animIdx);
             prevAnimIdx = animIdx;
         }
@@ -141,19 +153,49 @@ void loop() {
         }
     }
 
-    // -- DMX slave: apply incoming channel values to motors -------------------
-    if (state == STATE_DMX) {
-        if (dmx.update()) {
-            // New frame -- apply all 8 speeds
-            const uint8_t* ds = dmx.getSpeeds();
-            for (uint8_t i = 0; i < NUM_MOTORS; i++) motors.setMotor(i, ds[i]);
-        } else if (!dmx.isLinked()) {
-            // Signal lost -- safe stop
+    if (state == STATE_ANIMCOM) {
+        if (animcom.poll()) {
+            uint8_t acState = animcom.getState();
+            if (acState == ANIMCOM_STATE_STOP) {
+                anim.stop();
+                prevRemotePattern = 0xFF;
+                prevRemoteSpeed = 0xFF;
+                motors.stopAll();
+            } else if (acState == ANIMCOM_STATE_MANUAL) {
+                anim.stop();
+                prevRemotePattern = 0xFF;
+                prevRemoteSpeed = 0xFF;
+                const uint8_t* ds = animcom.getSpeeds();
+                for (uint8_t i = 0; i < NUM_MOTORS; i++) motors.setMotor(i, ds[i]);
+            }
+        }
+
+        if (!animcom.isLinked()) {
+            anim.stop();
+            prevRemotePattern = 0xFF;
+            prevRemoteSpeed = 0xFF;
             motors.stopAll();
+        } else if (animcom.getState() == ANIMCOM_STATE_RUN_AUTO) {
+            uint8_t remotePattern = remotePatternToLocalIndex(animcom.getPattern());
+            uint8_t remoteSpeed = animcom.getSpeedScale();
+
+            if (remoteSpeed != prevRemoteSpeed) {
+                anim.setSpeedScale(remoteSpeed);
+                prevRemoteSpeed = remoteSpeed;
+            }
+            if (!anim.isRunning() || remotePattern != prevRemotePattern) {
+                anim.selectPattern(remotePattern);
+                prevRemotePattern = remotePattern;
+            }
+            if (anim.update(millis())) {
+                const uint8_t* as = anim.getSpeeds();
+                for (uint8_t i = 0; i < NUM_MOTORS; i++) motors.setMotor(i, as[i]);
+            }
         }
-        // Persist base channel change when user taps +/- buttons
-        if (localChanged) {
-            dmx.setBaseChannel(ui.getDMXChannel());
-        }
+    }
+
+    if (millis() - lastStatsMs >= 10000) {
+        lastStatsMs = millis();
+        animcom.logStats();
     }
 }

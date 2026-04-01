@@ -18,7 +18,7 @@
 // ---------------------------------------------------------------------------
 struct AnimKeyframe {
     uint32_t durationMs;          // how long to hold these speeds
-    uint8_t  speeds[NUM_MOTORS];  // DMX encoding: 0=full rev, 127=idle, 255=full fwd
+    uint8_t  speeds[NUM_MOTORS];  // motor-byte encoding: 0=full rev, 127=idle, 255=full fwd
 };
 
 struct AnimPattern {
@@ -94,3 +94,4 @@ static const AnimPattern ANIM_PATTERNS[] = {
 
 static const uint8_t ANIM_PATTERN_COUNT =
     sizeof(ANIM_PATTERNS) / sizeof(ANIM_PATTERNS[0]);
+
