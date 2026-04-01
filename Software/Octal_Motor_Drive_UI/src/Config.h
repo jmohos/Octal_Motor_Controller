@@ -11,15 +11,15 @@
 // -- Node identity ------------------------------------------------------------
 #define NODE_ID          0x01   // Unique ID for this controller (0x01-0xFE)
 
-// -- DMX512 serial (UART2) ----------------------------------------------------
+// -- AnimCom RS485 (UART2) ----------------------------------------------------
 // Uses SD card connector pins (SD card not populated / not used).
-//   GPIO23 = SD_MOSI -> SP3490 DI (TX, tied active for half-duplex transmit)
+//   GPIO23 = SD_MOSI -> SP3490 DI (TX)
 //   GPIO35 = P3 connector input-only pin -> SP3490 RO (RX)
 // SP3490 wired half-duplex: DE permanently HIGH, RE# permanently LOW.
-// TX pin must be declared but is not used for DMX slave receive-only.
-#define UART_DMX_TX      23
-#define UART_DMX_RX      35
-#define DMX_BAUD         250000
+// Protocol is receive-only (unidirectional); TX pin declared but never used.
+#define RS485_TX         23
+#define RS485_RX         35
+#define RS485_BAUD       115200
 
 // -- RP2040 PWM coprocessor (I2C) ---------------------------------------------
 // I2C pins come from build flags: I2C_SDA=22, I2C_SCL=27

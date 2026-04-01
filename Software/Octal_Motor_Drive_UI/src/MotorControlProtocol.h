@@ -25,14 +25,14 @@
 // Write registers
 // ---------------------------------------------------------------------------
 
-// 0x00–0x07 : Motor speeds, one uint8_t per motor, DMX-style encoding:
+// 0x00–0x07 : Motor speeds, one uint8_t per motor, motor-byte encoding:
 //               0   = full reverse
 //              127  = coast / idle  (MCP_SPEED_IDLE)
 //              255  = full forward
 //             Auto-increment: write all 8 in one transaction starting at 0x00.
 #define MCP_REG_SPEED_BASE     0x00   // + motor index (0-7)
 
-// Speed encoding constants (DMX-style uint8_t)
+// Speed encoding constants (motor-byte uint8_t)
 #define MCP_SPEED_IDLE         127    // coast / stopped
 #define MCP_SPEED_FULL_FWD     255    // full forward
 #define MCP_SPEED_FULL_REV     0      // full reverse
@@ -70,3 +70,4 @@
 // Motor count — must match NUM_MOTORS in both projects' Config.h
 // ---------------------------------------------------------------------------
 #define MCP_NUM_MOTORS         8
+

@@ -24,11 +24,11 @@ public:
     // Returns true on success, false if the coprocessor is not found.
     bool begin();
 
-    // Set a motor speed.  idx: 0-7.  speed: DMX-style uint8_t.
+    // Set a motor speed.  idx: 0-7.  speed: motor-byte uint8_t.
     //   0 = full reverse, 127 (MCP_SPEED_IDLE) = coast, 255 = full forward.
     void setMotor(uint8_t idx, uint8_t speed);
 
-    // Get the last commanded speed for a motor (DMX encoding).
+    // Get the last commanded speed for a motor (motor-byte encoding).
     uint8_t getSpeed(uint8_t idx) const;
 
     // Pointer to the internal speed array (NUM_MOTORS elements, read-only).
@@ -69,3 +69,4 @@ private:
     // Read one byte from a register using a repeated-start transaction.
     uint8_t _readReg(uint8_t reg);
 };
+
