@@ -32,4 +32,5 @@ private:
     uint8_t  _speeds[NUM_MOTORS];
 
     void _applyFrameSpeeds(const uint8_t source[NUM_MOTORS]);
+    void _applySpeedScalar();
 };

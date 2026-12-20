@@ -193,18 +193,13 @@ void AnimComSlave::_dispatchFrame()
 
     switch (_frame.msg_type) {
     case ANIMCOM_MSG_CONTROL_STATE: {
-        if (_frame.payload_len < 2) {
+        if (_frame.payload_len < 3) {
             break;
         }
 
         qf.state = _frame.payload[0];
-        if (_frame.payload_len >= 3) {
-            qf.pattern = _frame.payload[1];
-            qf.speed_scale = _frame.payload[2];
-        } else {
-            qf.pattern = 0;
-            qf.speed_scale = _frame.payload[1];
-        }
+        qf.pattern = _frame.payload[1];
+        qf.speed_scale = _frame.payload[2];
 
         if (qf.state == ANIMCOM_STATE_STOP) {
             for (uint8_t i = 0; i < NUM_MOTORS; i++) {
@@ -236,15 +231,22 @@ void AnimComSlave::_dispatchFrame()
         }
         uint8_t ch = _frame.payload[0];
         uint8_t cmdType = _frame.payload[1];
+        // Reconstruct full int32_t little-endian value per protocol spec.
+        int32_t value = (int32_t)_frame.payload[2]
+                      | ((int32_t)_frame.payload[3] << 8)
+                      | ((int32_t)_frame.payload[4] << 16)
+                      | ((int32_t)_frame.payload[5] << 24);
 
         if (ch >= NUM_MOTORS) {
             break;
         }
+        // Octal motors are PWM-only: only SPEED_PERCENT is meaningful.
+        // SPEED_DEG_PER_SEC and POSITION_DEG are silently ignored per capability table.
         if (cmdType != ANIMCOM_CMD_SPEED_PERCENT) {
             break;
         }
 
-        int8_t pct = (int8_t)_frame.payload[2];
+        int8_t pct = (int8_t)(value < -100 ? -100 : value > 100 ? 100 : value);
         for (uint8_t i = 0; i < NUM_MOTORS; i++) {
             qf.speeds[i] = _speeds[i];
             qf.percents[i] = _percents[i];

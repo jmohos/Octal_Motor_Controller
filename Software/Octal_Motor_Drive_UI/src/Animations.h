@@ -22,9 +22,10 @@ struct AnimKeyframe {
 };
 
 struct AnimPattern {
-    const char*           name;    // short display label (fits ~10 chars at textSize=1)
+    const char*           name;          // short display label (fits ~10 chars at textSize=1)
     const AnimKeyframe*   frames;
-    uint8_t               count;   // number of frames
+    uint8_t               count;         // number of frames
+    bool                  isSpeedScalar; // if true, AnimationEngine drives all motors from speed_scale via linearization table
 };
 
 // ===========================================================================
@@ -84,12 +85,19 @@ static const AnimKeyframe kf_WAVES[] = {
 
 // ===========================================================================
 //  Master pattern table — order here determines button layout in the UI
+//
+//  Index 0: HALT       — all motors stopped
+//  Index 1: SPEED SCL  — all motors forward, intensity→PWM via linearization table
+//  Index 2: ALL FWD    — keyframe ramp to full forward
+//  Index 3: ALL REV    — keyframe ramp to full reverse
+//  Index 4: WAVES      — sweep pattern
 // ===========================================================================
 static const AnimPattern ANIM_PATTERNS[] = {
-    { "HALT",    kf_HALT,    sizeof(kf_HALT)    / sizeof(kf_HALT[0])    },
-    { "ALL FWD", kf_ALL_FWD, sizeof(kf_ALL_FWD) / sizeof(kf_ALL_FWD[0]) },
-    { "ALL REV", kf_ALL_REV, sizeof(kf_ALL_REV) / sizeof(kf_ALL_REV[0]) },
-    { "WAVES",   kf_WAVES,   sizeof(kf_WAVES)   / sizeof(kf_WAVES[0])   }
+    { "HALT",      kf_HALT,    sizeof(kf_HALT)    / sizeof(kf_HALT[0]),    false },
+    { "SPEED SCL", nullptr,    0,                                            true  },
+    { "ALL FWD",   kf_ALL_FWD, sizeof(kf_ALL_FWD) / sizeof(kf_ALL_FWD[0]), false },
+    { "ALL REV",   kf_ALL_REV, sizeof(kf_ALL_REV) / sizeof(kf_ALL_REV[0]), false },
+    { "WAVES",     kf_WAVES,   sizeof(kf_WAVES)   / sizeof(kf_WAVES[0]),    false },
 };
 
 static const uint8_t ANIM_PATTERN_COUNT =
