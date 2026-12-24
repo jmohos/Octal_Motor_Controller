@@ -41,7 +41,9 @@ bool AnimComSlave::poll()
 
 bool AnimComSlave::isLinked() const
 {
-    return (millis() - _lastFrameMs) < LINK_TIMEOUT_MS;
+    uint32_t last = _lastFrameMs;
+    if (last == 0) return false;   // never received a frame (avoids false "linked" for 3 s after boot)
+    return (millis() - last) < LINK_TIMEOUT_MS;
 }
 
 AnimComStats AnimComSlave::getStats() const

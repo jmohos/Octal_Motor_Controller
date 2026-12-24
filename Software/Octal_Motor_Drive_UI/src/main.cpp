@@ -43,6 +43,9 @@ uint8_t remotePatternToLocalIndex(uint8_t pattern)
 }
 }
 
+// Forward declaration: defined after the global objects it uses.
+static void applyAnimComFallback();
+
 TFT_eSPI  tft    = TFT_eSPI();
 SPIClass  vspiBus(VSPI);
 
@@ -50,6 +53,13 @@ MotorManager    motors;
 AnimComSlave    animcom;
 UI              ui;
 AnimationEngine anim;
+
+// No AnimCom link: run every motor at ANIMCOM_FALLBACK_SPEED (Config.h).
+// Sent once per link loss; the Pico keepalive re-sends it every 2 s.
+static void applyAnimComFallback() {
+    anim.stop();
+    for (uint8_t i = 0; i < NUM_MOTORS; i++) motors.setMotor(i, ANIMCOM_FALLBACK_SPEED);
+}
 
 void setup() {
     Serial.begin(115200);
@@ -73,7 +83,8 @@ void setup() {
 }
 
 void loop() {
-    static AppState  prevState         = STATE_ANIMCOM;
+    static bool      fallbackActive    = false;
+    static AppState  prevState         = STATE_DISABLED;  // forces the ANIMCOM entry path on the first pass
     static uint8_t   prevAnimIdx       = 0xFF;
     static uint8_t   prevRemotePattern = 0xFF;
     static uint8_t   prevRemoteSpeed   = 0xFF;
@@ -125,7 +136,14 @@ void loop() {
         anim.stop();
         prevRemotePattern = 0xFF;
         prevRemoteSpeed = 0xFF;
-        motors.stopAll();
+        if (animcom.isLinked()) {
+            motors.stopAll();   // next frame (<= 200 ms) sets the commanded state
+            fallbackActive = false;
+        } else {
+            applyAnimComFallback();
+            fallbackActive = true;
+            Serial.println("[AnimCom] No link -- running fallback speed");
+        }
     }
 
     if (state == STATE_DISABLED) {
@@ -171,10 +189,18 @@ void loop() {
         }
 
         if (!animcom.isLinked()) {
-            anim.stop();
-            prevRemotePattern = 0xFF;
-            prevRemoteSpeed = 0xFF;
-            motors.stopAll();
+            if (!fallbackActive) {
+                prevRemotePattern = 0xFF;
+                prevRemoteSpeed = 0xFF;
+                applyAnimComFallback();
+                fallbackActive = true;
+                Serial.println("[AnimCom] Link lost -- running fallback speed");
+            }
+        } else if (fallbackActive) {
+            // Link restored: the frame(s) poll() just applied set STOP/MANUAL
+            // speeds; RUN_AUTO restarts the pattern below on the next pass.
+            fallbackActive = false;
+            Serial.println("[AnimCom] Link restored -- following master");
         } else if (animcom.getState() == ANIMCOM_STATE_RUN_AUTO) {
             uint8_t remotePattern = remotePatternToLocalIndex(animcom.getPattern());
             uint8_t remoteSpeed = animcom.getSpeedScale();

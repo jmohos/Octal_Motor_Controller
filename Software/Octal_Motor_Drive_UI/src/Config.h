@@ -21,6 +21,13 @@
 #define RS485_RX         35
 #define RS485_BAUD       115200
 
+// -- AnimCom link-loss fallback ----------------------------------------------
+// Speed applied to ALL motors while in ANIMCOM mode with no AnimCom link
+// (at power-up before the first frame, or after the link times out).
+// MCP speed encoding: 255 = 100% forward, 127 = stop, 0 = 100% reverse.
+// As soon as AnimCom frames arrive, the master's commands take over.
+#define ANIMCOM_FALLBACK_SPEED   MCP_SPEED_FULL_FWD
+
 // -- RP2040 PWM coprocessor (I2C) ---------------------------------------------
 // I2C pins come from build flags: I2C_SDA=22, I2C_SCL=27
 // Address and register map defined in MotorControlProtocol.h (MCP_I2C_ADDR=0x40).
